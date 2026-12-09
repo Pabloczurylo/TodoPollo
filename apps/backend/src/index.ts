@@ -11,7 +11,9 @@ import {
   DashboardStats,
   EstadoPedido,
   TipoHamburguesa,
+  MetodoPago,
   RegistrarRendimientoDto,
+  UpdateCajaDto,
 } from '@todopolloyplus/shared';
 
 // Constante local para iterar sobre los tipos (evita problemas de resolución ESM)
@@ -34,6 +36,39 @@ async function ensureStockPorTipo(tx: Prisma.TransactionClient) {
       update: {},
     });
   }
+}
+
+function isMetodoPagoValido(val: unknown): val is MetodoPago {
+  return val === 'EFECTIVO' || val === 'TRANSFERENCIA';
+}
+
+// Helper: asegura que exista la fila única de Caja
+async function ensureCaja(tx: Prisma.TransactionClient) {
+  let caja = await tx.caja.findFirst();
+  if (!caja) {
+    caja = await tx.caja.create({
+      data: { efectivo: 0, transferencia: 0 },
+    });
+  }
+  return caja;
+}
+
+// Helper: suma o resta un monto en efectivo o transferencia dentro de una transacción
+async function ajustarCajaPorMetodo(
+  tx: Prisma.TransactionClient,
+  metodoPago: MetodoPago,
+  delta: number
+) {
+  const caja = await ensureCaja(tx);
+  const data =
+    metodoPago === 'EFECTIVO'
+      ? { efectivo: Number((caja.efectivo + delta).toFixed(2)) }
+      : { transferencia: Number((caja.transferencia + delta).toFixed(2)) };
+
+  return tx.caja.update({
+    where: { id: caja.id },
+    data,
+  });
 }
 
 // ============================================================
@@ -85,6 +120,7 @@ app.get('/api/dashboard/stats', async (_req: Request, res: Response) => {
     const totalGastosMes = gastos.reduce((sum, g) => sum + g.monto, 0);
 
     const gananciaNetaEstimada = totalVentasMes - costoTotalProducido - totalGastosMes;
+    const caja = await ensureCaja(prisma);
 
     const stats: DashboardStats = {
       stockActual,
@@ -96,6 +132,8 @@ app.get('/api/dashboard/stats', async (_req: Request, res: Response) => {
       totalVentasMes,
       totalGastosMes,
       gananciaNetaEstimada,
+      cajaEfectivo: caja.efectivo,
+      cajaTransferencia: caja.transferencia,
     };
 
     const response: ApiResponse<DashboardStats> = {
@@ -154,6 +192,50 @@ app.get('/api/stock', async (_req: Request, res: Response) => {
 });
 
 // ============================================================
+// CAJA (EFECTIVO Y TRANSFERENCIA)
+// ============================================================
+app.get('/api/caja', async (_req: Request, res: Response) => {
+  try {
+    const caja = await ensureCaja(prisma);
+    res.json({ success: true, data: caja });
+  } catch (error) {
+    console.error('Error fetching caja:', error);
+    res.status(500).json({ success: false, error: 'Error al consultar la caja' });
+  }
+});
+
+app.put('/api/caja', async (req: Request, res: Response) => {
+  try {
+    const { efectivo, transferencia } = req.body as UpdateCajaDto;
+    if (
+      typeof efectivo !== 'number' ||
+      !Number.isFinite(efectivo) ||
+      typeof transferencia !== 'number' ||
+      !Number.isFinite(transferencia)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Los montos de efectivo y transferencia deben ser números válidos',
+      });
+    }
+
+    const caja = await ensureCaja(prisma);
+    const cajaActualizada = await prisma.caja.update({
+      where: { id: caja.id },
+      data: {
+        efectivo: Number(efectivo.toFixed(2)),
+        transferencia: Number(transferencia.toFixed(2)),
+      },
+    });
+
+    res.json({ success: true, data: cajaActualizada });
+  } catch (error) {
+    console.error('Error updating caja:', error);
+    res.status(500).json({ success: false, error: 'Error al actualizar la caja' });
+  }
+});
+
+// ============================================================
 // PRODUCCIÓN (CAJONES DE PECHUGAS)
 // ============================================================
 app.get('/api/cajones', async (_req: Request, res: Response) => {
@@ -173,14 +255,28 @@ app.post('/api/cajones', async (req: Request, res: Response) => {
   try {
     const data: CreateCajonDto = req.body;
 
-    const nuevoCajon = await prisma.cajon.create({
-      data: {
-        costoTotal: data.costoTotal,
-        proveedor: data.proveedor ?? null,
-        notas: data.notas ?? null,
-        fecha: data.fecha ? new Date(data.fecha as string) : new Date(),
-      },
-      include: { rendimientoPorTipo: true },
+    if (!data.metodoPago || !isMetodoPagoValido(data.metodoPago)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Seleccioná si el cajón se pagó en efectivo o transferencia',
+      });
+    }
+
+    const nuevoCajon = await prisma.$transaction(async (tx) => {
+      const cajon = await tx.cajon.create({
+        data: {
+          costoTotal: data.costoTotal,
+          proveedor: data.proveedor ?? null,
+          notas: data.notas ?? null,
+          metodoPago: data.metodoPago,
+          fecha: data.fecha ? new Date(data.fecha as string) : new Date(),
+        },
+        include: { rendimientoPorTipo: true },
+      });
+
+      await ajustarCajaPorMetodo(tx, data.metodoPago!, -data.costoTotal);
+
+      return cajon;
     });
 
     res.status(201).json({ success: true, data: nuevoCajon });
@@ -296,10 +392,10 @@ app.delete('/api/cajones/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Cajón no encontrado' });
     }
 
-    // Si tenía rendimiento, descontar del stock
-    if (cajon.unidadesRendidas && cajon.unidadesRendidas > 0) {
-      await prisma.$transaction(async (tx) => {
-        let stock = await tx.stock.findFirst();
+    await prisma.$transaction(async (tx) => {
+      // Si tenía rendimiento, descontar del stock
+      if (cajon.unidadesRendidas && cajon.unidadesRendidas > 0) {
+        const stock = await tx.stock.findFirst();
         if (stock) {
           await tx.stock.update({
             where: { id: stock.id },
@@ -313,11 +409,15 @@ app.delete('/api/cajones/:id', async (req: Request, res: Response) => {
             data: { cantidadActual: { decrement: r.cantidad } },
           });
         }
-        await tx.cajon.delete({ where: { id } });
-      });
-    } else {
-      await prisma.cajon.delete({ where: { id } });
-    }
+      }
+
+      // Si tenía medio de pago registrado, reintegrar a la caja
+      if (cajon.metodoPago) {
+        await ajustarCajaPorMetodo(tx, cajon.metodoPago as MetodoPago, cajon.costoTotal);
+      }
+
+      await tx.cajon.delete({ where: { id } });
+    });
 
     res.json({ success: true, data: null });
   } catch (error) {
@@ -382,7 +482,7 @@ app.post('/api/pedidos', async (req: Request, res: Response) => {
 app.patch('/api/pedidos/:id/estado', async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
-    const { estado } = req.body as { estado: EstadoPedido };
+    const { estado, metodoPago } = req.body as { estado: EstadoPedido; metodoPago?: MetodoPago };
 
     const pedidoPrevio = await prisma.pedido.findUnique({
       where: { id },
@@ -392,18 +492,42 @@ app.patch('/api/pedidos/:id/estado', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Pedido no encontrado' });
     }
 
+    if (estado === 'ENTREGADO' && pedidoPrevio.estado !== 'ENTREGADO') {
+      if (!metodoPago || !isMetodoPagoValido(metodoPago)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Seleccioná si la venta fue en efectivo o transferencia',
+        });
+      }
+    }
+
+    if (metodoPago !== undefined && !isMetodoPagoValido(metodoPago)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Medio de pago inválido',
+      });
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
+      const pasaAEntregado = estado === 'ENTREGADO' && pedidoPrevio.estado !== 'ENTREGADO';
+      const cambiaMetodoEnEntregado =
+        estado === 'ENTREGADO' &&
+        pedidoPrevio.estado === 'ENTREGADO' &&
+        metodoPago !== undefined &&
+        metodoPago !== pedidoPrevio.metodoPago;
+
       const pedidoActualizado = await tx.pedido.update({
         where: { id },
         data: {
           estado,
-          fechaEntrega: estado === 'ENTREGADO' ? new Date() : pedidoPrevio.fechaEntrega,
+          fechaEntrega: pasaAEntregado ? new Date() : pedidoPrevio.fechaEntrega,
+          ...(metodoPago !== undefined && { metodoPago }),
         },
         include: { items: true },
       });
 
-      // Si pasa a ENTREGADO y antes no lo estaba, restar de stock
-      if (estado === 'ENTREGADO' && pedidoPrevio.estado !== 'ENTREGADO') {
+      // Si pasa a ENTREGADO y antes no lo estaba, restar de stock y sumar a caja
+      if (pasaAEntregado) {
         let stock = await tx.stock.findFirst();
         if (!stock) {
           stock = await tx.stock.create({ data: { cantidadActual: 0 } });
@@ -433,6 +557,13 @@ app.patch('/api/pedidos/:id/estado', async (req: Request, res: Response) => {
             data: { cantidadActual: { decrement: item.cantidad } },
           });
         }
+
+        // Sumar cobro a la caja según medio de pago
+        await ajustarCajaPorMetodo(tx, metodoPago!, pedidoPrevio.precioTotal);
+      } else if (cambiaMetodoEnEntregado && pedidoPrevio.metodoPago) {
+        // Si ya estaba entregado con un medio de pago y se corrige el medio de pago, mover monto entre cuentas
+        await ajustarCajaPorMetodo(tx, pedidoPrevio.metodoPago as MetodoPago, -pedidoPrevio.precioTotal);
+        await ajustarCajaPorMetodo(tx, metodoPago!, pedidoPrevio.precioTotal);
       }
 
       return pedidoActualizado;
@@ -454,7 +585,12 @@ app.delete('/api/pedidos/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Pedido no encontrado' });
     }
 
-    await prisma.pedido.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      if (pedido.estado === 'ENTREGADO' && pedido.metodoPago) {
+        await ajustarCajaPorMetodo(tx, pedido.metodoPago as MetodoPago, -pedido.precioTotal);
+      }
+      await tx.pedido.delete({ where: { id } });
+    });
 
     res.json({ success: true, data: null });
   } catch (error) {
@@ -481,14 +617,29 @@ app.get('/api/gastos', async (_req: Request, res: Response) => {
 app.post('/api/gastos', async (req: Request, res: Response) => {
   try {
     const data: CreateGastoDto = req.body;
-    const nuevoGasto = await prisma.gasto.create({
-      data: {
-        concepto: data.concepto,
-        monto: data.monto,
-        categoria: (data.categoria as any) ?? 'OTROS',
-        fecha: data.fecha ? new Date(data.fecha as string) : new Date(),
-        notas: data.notas ?? null,
-      },
+
+    if (!data.metodoPago || !isMetodoPagoValido(data.metodoPago)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Seleccioná si el gasto fue en efectivo o transferencia',
+      });
+    }
+
+    const nuevoGasto = await prisma.$transaction(async (tx) => {
+      const gasto = await tx.gasto.create({
+        data: {
+          concepto: data.concepto,
+          monto: data.monto,
+          categoria: (data.categoria as any) ?? 'OTROS',
+          metodoPago: data.metodoPago,
+          fecha: data.fecha ? new Date(data.fecha as string) : new Date(),
+          notas: data.notas ?? null,
+        },
+      });
+
+      await ajustarCajaPorMetodo(tx, data.metodoPago!, -data.monto);
+
+      return gasto;
     });
 
     res.status(201).json({ success: true, data: nuevoGasto });
@@ -501,20 +652,47 @@ app.post('/api/gastos', async (req: Request, res: Response) => {
 app.patch('/api/gastos/:id', async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
-    const { concepto, monto, categoria } = req.body as { concepto?: string; monto?: number; categoria?: string };
+    const { concepto, monto, categoria, metodoPago } = req.body as {
+      concepto?: string;
+      monto?: number;
+      categoria?: string;
+      metodoPago?: MetodoPago;
+    };
+
+    if (metodoPago !== undefined && !isMetodoPagoValido(metodoPago)) {
+      return res.status(400).json({ success: false, error: 'Medio de pago inválido' });
+    }
 
     const gasto = await prisma.gasto.findUnique({ where: { id } });
     if (!gasto) {
       return res.status(404).json({ success: false, error: 'Gasto no encontrado' });
     }
 
-    const gastoActualizado = await prisma.gasto.update({
-      where: { id },
-      data: {
-        ...(concepto !== undefined && { concepto }),
-        ...(monto !== undefined && { monto }),
-        ...(categoria !== undefined && { categoria: categoria as any }),
-      },
+    const gastoActualizado = await prisma.$transaction(async (tx) => {
+      const prevMetodo = gasto.metodoPago as MetodoPago | null;
+      const prevMonto = gasto.monto;
+      const nextMetodo = metodoPago !== undefined ? metodoPago : prevMetodo;
+      const nextMonto = monto !== undefined ? monto : prevMonto;
+
+      const updated = await tx.gasto.update({
+        where: { id },
+        data: {
+          ...(concepto !== undefined && { concepto }),
+          ...(monto !== undefined && { monto }),
+          ...(categoria !== undefined && { categoria: categoria as any }),
+          ...(metodoPago !== undefined && { metodoPago }),
+        },
+      });
+
+      // Ajustar diferencia en caja si el gasto original impactó en caja
+      if (prevMetodo) {
+        await ajustarCajaPorMetodo(tx, prevMetodo, prevMonto);
+        if (nextMetodo) {
+          await ajustarCajaPorMetodo(tx, nextMetodo, -nextMonto);
+        }
+      }
+
+      return updated;
     });
 
     res.json({ success: true, data: gastoActualizado });
@@ -533,7 +711,12 @@ app.delete('/api/gastos/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Gasto no encontrado' });
     }
 
-    await prisma.gasto.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      if (gasto.metodoPago) {
+        await ajustarCajaPorMetodo(tx, gasto.metodoPago as MetodoPago, gasto.monto);
+      }
+      await tx.gasto.delete({ where: { id } });
+    });
 
     res.json({ success: true, data: null });
   } catch (error) {

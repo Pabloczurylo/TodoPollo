@@ -17,6 +17,11 @@ enum TipoHamburguesa {
   ZANAHORIA_QUESO
 }
 
+enum MetodoPago {
+  EFECTIVO
+  TRANSFERENCIA
+}
+
 // -------------------------------------------------------------
 // 1. PRODUCCIÓN: Registro de Cajones de pechugas
 // -------------------------------------------------------------
@@ -27,6 +32,7 @@ model Cajon {
   unidadesRendidas Int?     @map("unidades_rendidas")
   proveedor        String?
   notas            String?
+  metodoPago       MetodoPago? @map("metodo_pago")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -117,6 +123,7 @@ model Pedido {
   fechaPedido          DateTime          @default(now()) @map("fecha_pedido")
   fechaEntrega         DateTime?         @map("fecha_entrega")
   notas                String?
+  metodoPago           MetodoPago?       @map("metodo_pago")
   createdAt            DateTime          @default(now()) @map("created_at")
   updatedAt            DateTime          @updatedAt @map("updated_at")
 
@@ -154,10 +161,23 @@ model Gasto {
   fecha     DateTime        @default(now())
   concepto  String
   categoria CategoriaGasto  @default(OTROS)
-  monto     Float
-  notas     String?
-  createdAt DateTime        @default(now()) @map("created_at")
-  updatedAt DateTime        @updatedAt @map("updated_at")
+  monto      Float
+  notas      String?
+  metodoPago MetodoPago?     @map("metodo_pago")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
 
   @@map("gastos")
+}
+
+// -------------------------------------------------------------
+// 5. CAJA: Saldo disponible en Efectivo y Transferencia
+// -------------------------------------------------------------
+model Caja {
+  id            String   @id @default(uuid())
+  efectivo      Float    @default(0)
+  transferencia Float    @default(0)
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("caja")
 }

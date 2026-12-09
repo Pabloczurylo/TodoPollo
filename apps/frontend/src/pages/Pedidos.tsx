@@ -6,10 +6,12 @@ import {
   getEstadoPedidoLabel,
   getTipoHamburguesaLabel,
   getTipoHamburguesaEmoji,
+  getMetodoPagoLabel,
   TIPOS_HAMBURGUESA,
 } from '@todopolloyplus/shared';
-import type { TipoHamburguesa } from '@todopolloyplus/shared';
+import type { TipoHamburguesa, MetodoPago } from '@todopolloyplus/shared';
 import { crearPedido, actualizarEstadoPedido, eliminarPedido } from '../api/client';
+import { MetodoPagoSelector, MetodoPagoBadge } from '../components/ui/MetodoPagoSelector';
 import type { AppDataContextType } from '../components/layout/Layout';
 
 type CantidadesPorTipo = Record<TipoHamburguesa, string>;
@@ -28,6 +30,11 @@ export function Pedidos() {
   const [cantidades, setCantidades] = useState<CantidadesPorTipo>(cantidadesVacias());
   const [precio, setPrecio] = useState('');
   const [fechaEntrega, setFechaEntrega] = useState('');
+
+  // Estado para elegir medio de pago al confirmar venta
+  const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
+  const [metodoCobro, setMetodoCobro] = useState<MetodoPago>('EFECTIVO');
+  const [confirmandoGuardado, setConfirmandoGuardado] = useState(false);
 
   const totalCantidad = TIPOS_HAMBURGUESA.reduce(
     (s, t) => s + (parseInt(cantidades[t]) || 0),
@@ -65,7 +72,7 @@ export function Pedidos() {
     }
   };
 
-  const handleEntregarPedido = async (id: string) => {
+  const iniciarConfirmacionPedido = (id: string) => {
     const pedido = pedidos.find((p) => p.id === id);
     if (!pedido || pedido.estado === 'ENTREGADO') return;
 
@@ -96,12 +103,48 @@ export function Pedidos() {
       return;
     }
 
+    setMetodoCobro('EFECTIVO');
+    setConfirmandoId(id);
+  };
+
+  const handleConfirmarVenta = async (id: string) => {
+    const pedido = pedidos.find((p) => p.id === id);
+    if (!pedido || pedido.estado === 'ENTREGADO') return;
+
+    setConfirmandoGuardado(true);
     try {
-      await actualizarEstadoPedido(id, 'ENTREGADO');
+      await actualizarEstadoPedido(id, 'ENTREGADO', metodoCobro);
       await fetchAll();
+      setConfirmandoId(null);
+      showAlert(
+        'Venta Confirmada',
+        `Se registró el cobro de ${formatCurrency(pedido.precioTotal)} en ${getMetodoPagoLabel(metodoCobro)} y se descontó el stock.`,
+        'success'
+      );
     } catch (err: unknown) {
       showAlert('Error', err instanceof Error ? err.message : 'No se pudo entregar el pedido.', 'error');
+    } finally {
+      setConfirmandoGuardado(false);
     }
+  };
+
+  const handleCambiarMetodoCobro = (id: string) => {
+    const pedido = pedidos.find((p) => p.id === id);
+    if (!pedido || pedido.estado !== 'ENTREGADO' || !pedido.metodoPago) return;
+
+    const nuevoMetodo: MetodoPago = pedido.metodoPago === 'EFECTIVO' ? 'TRANSFERENCIA' : 'EFECTIVO';
+    showConfirm(
+      '¿Cambiar medio de cobro?',
+      `Se pasará ${formatCurrency(pedido.precioTotal)} de ${getMetodoPagoLabel(pedido.metodoPago)} a ${getMetodoPagoLabel(nuevoMetodo)} en la caja.`,
+      async () => {
+        try {
+          await actualizarEstadoPedido(id, 'ENTREGADO', nuevoMetodo);
+          await fetchAll();
+        } catch (err: unknown) {
+          showAlert('Error', err instanceof Error ? err.message : 'No se pudo cambiar el medio de pago.', 'error');
+        }
+      }
+    );
   };
 
   const handleEliminarPedido = (id: string) => {
@@ -233,7 +276,7 @@ export function Pedidos() {
                   isEntregado ? 'border-slate-200 opacity-80' : 'border-amber-300 bg-amber-50/20'
                 } shadow-sm space-y-2.5`}
               >
-                <div className="flex justify-between items-start">
+                <div className="flex justify-between items-start gap-2">
                   <div>
                     <p className="text-sm font-bold text-slate-800">{p.clienteNombre}</p>
                     <p className="text-xs text-slate-500 font-medium">
@@ -245,15 +288,24 @@ export function Pedidos() {
                       </p>
                     )}
                   </div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      isEntregado
-                        ? 'bg-slate-100 text-slate-600'
-                        : 'bg-amber-100 text-amber-800 animate-pulse'
-                    }`}
-                  >
-                    {getEstadoPedidoLabel(p.estado)}
-                  </span>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        isEntregado
+                          ? 'bg-slate-100 text-slate-600'
+                          : 'bg-amber-100 text-amber-800 animate-pulse'
+                      }`}
+                    >
+                      {getEstadoPedidoLabel(p.estado)}
+                    </span>
+                    {isEntregado && p.metodoPago && (
+                      <MetodoPagoBadge
+                        metodo={p.metodoPago}
+                        onClick={() => handleCambiarMetodoCobro(p.id)}
+                        title="Tocar para cambiar entre Efectivo y Transferencia"
+                      />
+                    )}
+                  </div>
                 </div>
 
                 {/* Detalle por tipo */}
@@ -270,29 +322,56 @@ export function Pedidos() {
                   </div>
                 )}
 
-                {/* Botones de acción */}
-                <div className="flex gap-2 mt-2">
-                  {!isEntregado && (
+                {/* Confirmación de medio de pago o Botones de acción */}
+                {!isEntregado && confirmandoId === p.id ? (
+                  <div className="pt-2.5 border-t border-amber-200 space-y-2.5">
+                    <p className="text-xs font-bold text-slate-700">
+                      ¿Cómo cobraste esta venta de {formatCurrency(p.precioTotal)}?
+                    </p>
+                    <MetodoPagoSelector value={metodoCobro} onChange={setMetodoCobro} size="sm" />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={confirmandoGuardado}
+                        onClick={() => handleConfirmarVenta(p.id)}
+                        className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold py-2 rounded-lg flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>{confirmandoGuardado ? 'Confirmando…' : 'Confirmar Venta'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmandoId(null)}
+                        className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-500 hover:bg-slate-100 transition"
+                      >
+                        ✕ Cancelar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex gap-2 mt-2">
+                    {!isEntregado && (
+                      <button
+                        onClick={() => iniciarConfirmacionPedido(p.id)}
+                        className="flex-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-2 rounded-lg flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+                      >
+                        <CheckCircle2 size={16} />
+                        <span>Confirmar Venta</span>
+                      </button>
+                    )}
                     <button
-                      onClick={() => handleEntregarPedido(p.id)}
-                      className="flex-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-2 rounded-lg flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+                      onClick={() => handleEliminarPedido(p.id)}
+                      className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition active:scale-95 ${
+                        isEntregado
+                          ? 'w-full bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600'
+                          : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                      }`}
                     >
-                      <CheckCircle2 size={16} />
-                      <span>Entregar</span>
+                      <Trash2 size={16} />
+                      <span>Eliminar</span>
                     </button>
-                  )}
-                  <button
-                    onClick={() => handleEliminarPedido(p.id)}
-                    className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition active:scale-95 ${
-                      isEntregado
-                        ? 'w-full bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600'
-                        : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
-                    }`}
-                  >
-                    <Trash2 size={16} />
-                    <span>Eliminar</span>
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
             );
           })}

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { Cajon, Pedido, Gasto, StockPorTipo } from '@todopolloyplus/shared';
+import type { Cajon, Pedido, Gasto, StockPorTipo, Caja } from '@todopolloyplus/shared';
 import {
   fetchStock,
+  fetchCaja,
   fetchCajones,
   fetchPedidos,
   fetchGastos,
@@ -10,6 +11,10 @@ import {
 export function useAppData() {
   const [stockActual, setStockActual] = useState(0);
   const [stockPorTipo, setStockPorTipo] = useState<StockPorTipo[]>([]);
+  const [caja, setCaja] = useState<Pick<Caja, 'efectivo' | 'transferencia'>>({
+    efectivo: 0,
+    transferencia: 0,
+  });
   const [cajones, setCajones] = useState<Cajon[]>([]);
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [gastos, setGastos] = useState<Gasto[]>([]);
@@ -20,14 +25,19 @@ export function useAppData() {
     setLoading(true);
     setError(null);
     try {
-      const [stockData, cajonesData, pedidosData, gastosData] = await Promise.all([
+      const [stockData, cajaData, cajonesData, pedidosData, gastosData] = await Promise.all([
         fetchStock(),
+        fetchCaja(),
         fetchCajones(),
         fetchPedidos(),
         fetchGastos(),
       ]);
       setStockActual(stockData.cantidadActual);
       setStockPorTipo(stockData.stockPorTipo ?? []);
+      setCaja({
+        efectivo: cajaData.efectivo ?? 0,
+        transferencia: cajaData.transferencia ?? 0,
+      });
       setCajones(cajonesData);
       setPedidos(pedidosData);
       setGastos(gastosData);
@@ -57,6 +67,7 @@ export function useAppData() {
     // Raw state
     stockActual,
     stockPorTipo,
+    caja,
     cajones,
     pedidos,
     gastos,

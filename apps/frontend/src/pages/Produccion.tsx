@@ -1,9 +1,17 @@
 import { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Layers, Plus, Trash2 } from 'lucide-react';
-import { formatCurrency, formatDate, getTipoHamburguesaLabel, getTipoHamburguesaEmoji, TIPOS_HAMBURGUESA } from '@todopolloyplus/shared';
-import type { TipoHamburguesa } from '@todopolloyplus/shared';
+import {
+  formatCurrency,
+  formatDate,
+  getTipoHamburguesaLabel,
+  getTipoHamburguesaEmoji,
+  getMetodoPagoLabel,
+  TIPOS_HAMBURGUESA,
+} from '@todopolloyplus/shared';
+import type { TipoHamburguesa, MetodoPago } from '@todopolloyplus/shared';
 import { crearCajon, registrarRendimientoCajon, eliminarCajon, registrarConsumoInterno } from '../api/client';
+import { MetodoPagoSelector, MetodoPagoBadge } from '../components/ui/MetodoPagoSelector';
 import type { AppDataContextType } from '../components/layout/Layout';
 
 type DistribucionPorTipo = Record<TipoHamburguesa, string>;
@@ -20,6 +28,7 @@ export function Produccion() {
   const [nuevoCajonCosto, setNuevoCajonCosto] = useState('');
   const [nuevoCajonFecha, setNuevoCajonFecha] = useState(new Date().toISOString().slice(0, 10));
   const [nuevoCajonProveedor, setNuevoCajonProveedor] = useState('');
+  const [nuevoCajonMetodoPago, setNuevoCajonMetodoPago] = useState<MetodoPago>('EFECTIVO');
 
   // Estado para el panel de rendimiento por tipo
   const [registrandoRendimientoId, setRegistrandoRendimientoId] = useState<string | null>(null);
@@ -40,11 +49,16 @@ export function Produccion() {
         costoTotal: costo,
         fecha: nuevoCajonFecha,
         proveedor: nuevoCajonProveedor || undefined,
+        metodoPago: nuevoCajonMetodoPago,
       });
       await fetchAll();
       setNuevoCajonCosto('');
       setNuevoCajonProveedor('');
-      showAlert('¡Cajón Registrado!', 'Ahora ingresá cuántas hamburguesas de cada tipo salieron del cajón.', 'success');
+      showAlert(
+        '¡Cajón Registrado!',
+        `Se descontó ${formatCurrency(costo)} de ${getMetodoPagoLabel(nuevoCajonMetodoPago)} en la caja. Ahora ingresá cuántas hamburguesas de cada tipo salieron.`,
+        'success'
+      );
     } catch (err: unknown) {
       showAlert('Error', err instanceof Error ? err.message : 'No se pudo registrar el cajón.', 'error');
     }
@@ -185,6 +199,13 @@ export function Produccion() {
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Medio de Pago <span className="text-slate-400 font-normal">(descuenta de caja)</span>
+            </label>
+            <MetodoPagoSelector value={nuevoCajonMetodoPago} onChange={setNuevoCajonMetodoPago} />
+          </div>
+
           <button
             type="submit"
             className="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 rounded-lg shadow active:scale-[0.98] transition flex items-center justify-center gap-2"
@@ -279,11 +300,14 @@ export function Produccion() {
               <div key={c.id} className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm space-y-2.5">
                 {/* Cabecera del cajón */}
                 <div className="flex justify-between items-start">
-                  <div>
+                  <div className="space-y-1">
                     <p className="text-xs font-bold text-slate-700">{formatCurrency(c.costoTotal)}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {c.proveedor || 'Sin proveedor'} • {formatDate(String(c.fecha))}
-                    </p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] text-slate-500">
+                        {c.proveedor || 'Sin proveedor'} • {formatDate(String(c.fecha))}
+                      </span>
+                      <MetodoPagoBadge metodo={c.metodoPago} />
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {tieneRendimiento ? (

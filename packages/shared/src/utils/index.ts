@@ -1,4 +1,4 @@
-import type { EstadoPedido, CategoriaGasto, TipoHamburguesa } from '../types/index.js';
+import type { EstadoPedido, CategoriaGasto, TipoHamburguesa, MetodoPago } from '../types/index.js';
 
 /**
  * Formatea un número como moneda en Pesos Argentinos (ARS)
@@ -123,5 +123,33 @@ export function getTipoHamburguesaEmoji(tipo: TipoHamburguesa): string {
       return '🥕';
     default:
       return '🍔';
+  }
+}
+
+/**
+ * Retorna el label amigable para los medios de pago
+ */
+export function getMetodoPagoLabel(metodo: MetodoPago): string {
+  switch (metodo) {
+    case 'EFECTIVO':
+      return 'Efectivo';
+    case 'TRANSFERENCIA':
+      return 'Transferencia';
+    default:
+      return metodo;
+  }
+}
+
+/**
+ * Emoji representativo para cada medio de pago
+ */
+export function getMetodoPagoEmoji(metodo: MetodoPago): string {
+  switch (metodo) {
+    case 'EFECTIVO':
+      return '💵';
+    case 'TRANSFERENCIA':
+      return '🏦';
+    default:
+      return '💰';
   }
 }

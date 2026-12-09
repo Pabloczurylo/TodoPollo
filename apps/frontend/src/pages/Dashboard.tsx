@@ -1,7 +1,12 @@
 
+import { useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   Package,
+  Wallet,
+  Edit3,
+  Check,
+  X,
   Layers,
   ShoppingBag,
   Receipt,
@@ -10,16 +15,76 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
 } from 'lucide-react';
-import { formatCurrency, formatDate, getTipoHamburguesaLabel, getTipoHamburguesaEmoji } from '@todopolloyplus/shared';
+import {
+  formatCurrency,
+  formatDate,
+  getTipoHamburguesaLabel,
+  getTipoHamburguesaEmoji,
+  getMetodoPagoLabel,
+} from '@todopolloyplus/shared';
 import type { TipoHamburguesa } from '@todopolloyplus/shared';
+import { actualizarCaja } from '../api/client';
 import { ReporteSeguimiento } from '../components/dashboard/ReporteSeguimiento';
 import type { AppDataContextType } from '../components/layout/Layout';
 
 export function Dashboard() {
-  const { cajones, pedidos, gastos, totalVentas, totalGastos, pedidosPendientesCount, stockActual, stockPorTipo } =
-    useOutletContext<AppDataContextType>();
+  const {
+    cajones,
+    pedidos,
+    gastos,
+    caja,
+    totalVentas,
+    totalGastos,
+    pedidosPendientesCount,
+    stockActual,
+    stockPorTipo,
+    fetchAll,
+    showAlert,
+  } = useOutletContext<AppDataContextType>();
 
   const navigate = useNavigate();
+
+  // Edición de Caja
+  const [editandoCaja, setEditandoCaja] = useState(false);
+  const [editEfectivo, setEditEfectivo] = useState('');
+  const [editTransferencia, setEditTransferencia] = useState('');
+  const [guardandoCaja, setGuardandoCaja] = useState(false);
+
+  const abrirEdicionCaja = () => {
+    setEditEfectivo(String(caja.efectivo));
+    setEditTransferencia(String(caja.transferencia));
+    setEditandoCaja(true);
+  };
+
+  const handleGuardarCaja = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const efectivoNum = editEfectivo.trim() === '' ? 0 : parseFloat(editEfectivo);
+    const transferenciaNum = editTransferencia.trim() === '' ? 0 : parseFloat(editTransferencia);
+
+    if (Number.isNaN(efectivoNum) || Number.isNaN(transferenciaNum)) {
+      showAlert('Monto inválido', 'Ingresá números válidos para efectivo y transferencia.', 'error');
+      return;
+    }
+
+    setGuardandoCaja(true);
+    try {
+      await actualizarCaja({
+        efectivo: efectivoNum,
+        transferencia: transferenciaNum,
+      });
+      await fetchAll();
+      setEditandoCaja(false);
+      showAlert('Caja Actualizada', 'Se actualizaron los saldos de efectivo y transferencia.', 'success');
+    } catch (err: unknown) {
+      showAlert('Error', err instanceof Error ? err.message : 'No se pudo actualizar la caja.', 'error');
+    } finally {
+      setGuardandoCaja(false);
+    }
+  };
+
+  const totalEnCaja = caja.efectivo + caja.transferencia;
+  const previewTotalCaja =
+    (parseFloat(editEfectivo) || 0) + (parseFloat(editTransferencia) || 0);
 
   const totalCajones = cajones.reduce((acc, c) => acc + c.costoTotal, 0);
   const balanceNeto = totalVentas - totalCajones - totalGastos;
@@ -27,36 +92,157 @@ export function Dashboard() {
 
   return (
     <div className="space-y-4 md:space-y-5">
-      {/* Tarjeta de Stock Principal */}
-      <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-2xl p-5 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute right-[-10px] top-[-10px] opacity-10">
-          <Package size={140} />
+      {/* Tarjetas Principales: Stock y Caja */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Tarjeta de Stock Principal */}
+        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-2xl p-5 text-white shadow-lg relative overflow-hidden flex flex-col justify-between">
+          <div className="absolute right-[-10px] top-[-10px] opacity-10 pointer-events-none">
+            <Package size={140} />
+          </div>
+          <div>
+            <div className="flex items-center justify-between text-amber-100 text-xs font-semibold uppercase tracking-wider mb-1">
+              <span>Stock Actual Disponible</span>
+              <span className="bg-white/20 px-2 py-0.5 rounded text-[11px]">Inventario</span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-4xl font-extrabold tracking-tight">{stockActual}</span>
+              <span className="text-lg text-amber-100 font-medium">hamburguesas</span>
+            </div>
+            <p className="text-xs text-amber-100/90 mt-2 flex items-center gap-1">
+              <TrendingUp size={14} /> Listo para despachar y tomar nuevos pedidos
+            </p>
+          </div>
+          {/* Breakdown por tipo */}
+          {stockPorTipo.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-amber-400/40">
+              {stockPorTipo.map((s) => (
+                <div key={s.tipo} className="bg-white/15 rounded-xl px-2 py-2 text-center">
+                  <p className="text-xl leading-none">{getTipoHamburguesaEmoji(s.tipo as TipoHamburguesa)}</p>
+                  <p className="text-xl font-extrabold mt-1">{s.cantidadActual}</p>
+                  <p className="text-[9px] text-amber-100 leading-tight mt-0.5">
+                    {getTipoHamburguesaLabel(s.tipo as TipoHamburguesa)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-        <div className="flex items-center justify-between text-amber-100 text-xs font-semibold uppercase tracking-wider mb-1">
-          <span>Stock Actual Disponible</span>
-          <span className="bg-white/20 px-2 py-0.5 rounded text-[11px]">Inventario</span>
-        </div>
-        <div className="flex items-baseline gap-2">
-          <span className="text-4xl font-extrabold tracking-tight">{stockActual}</span>
-          <span className="text-lg text-amber-100 font-medium">hamburguesas</span>
-        </div>
-        <p className="text-xs text-amber-100/90 mt-2 flex items-center gap-1">
-          <TrendingUp size={14} /> Listo para despachar y tomar nuevos pedidos
-        </p>
-        {/* Breakdown por tipo */}
-        {stockPorTipo.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-amber-400/40">
-            {stockPorTipo.map((s) => (
-              <div key={s.tipo} className="bg-white/15 rounded-xl px-2 py-2 text-center">
-                <p className="text-xl leading-none">{getTipoHamburguesaEmoji(s.tipo as TipoHamburguesa)}</p>
-                <p className="text-xl font-extrabold mt-1">{s.cantidadActual}</p>
-                <p className="text-[9px] text-amber-100 leading-tight mt-0.5">
-                  {getTipoHamburguesaLabel(s.tipo as TipoHamburguesa)}
+
+        {/* Tarjeta de Caja (Efectivo y Transferencia) */}
+        <div className="bg-gradient-to-br from-emerald-600 to-teal-700 rounded-2xl p-5 text-white shadow-lg relative overflow-hidden flex flex-col justify-between">
+          <div className="absolute right-[-10px] top-[-10px] opacity-10 pointer-events-none">
+            <Wallet size={140} />
+          </div>
+
+          {!editandoCaja ? (
+            <>
+              <div>
+                <div className="flex items-center justify-between text-emerald-100 text-xs font-semibold uppercase tracking-wider mb-1">
+                  <span>Dinero en Caja</span>
+                  <button
+                    type="button"
+                    onClick={abrirEdicionCaja}
+                    className="bg-white/20 hover:bg-white/30 active:scale-95 transition px-2.5 py-1 rounded-lg text-[11px] text-white font-bold flex items-center gap-1"
+                  >
+                    <Edit3 size={12} />
+                    <span>Editar</span>
+                  </button>
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl md:text-4xl font-extrabold tracking-tight">
+                    {formatCurrency(totalEnCaja)}
+                  </span>
+                </div>
+                <p className="text-xs text-emerald-100/90 mt-2">
+                  Se actualiza con ventas, gastos y compra de cajones
                 </p>
               </div>
-            ))}
-          </div>
-        )}
+
+              <div className="grid grid-cols-2 gap-2.5 mt-4 pt-3 border-t border-emerald-400/30">
+                <div className="bg-white/15 rounded-xl px-3 py-2.5">
+                  <div className="flex items-center gap-1.5 text-emerald-100 text-[11px] font-semibold">
+                    <span>💵</span>
+                    <span>Efectivo</span>
+                  </div>
+                  <p className="text-lg md:text-xl font-extrabold mt-1 tracking-tight">
+                    {formatCurrency(caja.efectivo)}
+                  </p>
+                </div>
+
+                <div className="bg-white/15 rounded-xl px-3 py-2.5">
+                  <div className="flex items-center gap-1.5 text-emerald-100 text-[11px] font-semibold">
+                    <span>🏦</span>
+                    <span>Transferencia</span>
+                  </div>
+                  <p className="text-lg md:text-xl font-extrabold mt-1 tracking-tight">
+                    {formatCurrency(caja.transferencia)}
+                  </p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <form onSubmit={handleGuardarCaja} className="space-y-3 relative z-10">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-100">
+                  Editar Saldos en Caja
+                </span>
+                <span className="text-xs font-bold bg-white/15 px-2 py-0.5 rounded">
+                  Total: {formatCurrency(previewTotalCaja)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-emerald-100 mb-1">
+                    💵 Efectivo ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={editEfectivo}
+                    onChange={(e) => setEditEfectivo(e.target.value)}
+                    placeholder="0"
+                    className="w-full text-sm font-bold text-slate-800 px-3 py-2 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-300"
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-emerald-100 mb-1">
+                    🏦 Transferencia ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={editTransferencia}
+                    onChange={(e) => setEditTransferencia(e.target.value)}
+                    placeholder="0"
+                    className="w-full text-sm font-bold text-slate-800 px-3 py-2 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-300"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={guardandoCaja}
+                  className="flex-1 bg-white text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 font-bold text-xs py-2.5 rounded-lg shadow-sm flex items-center justify-center gap-1.5 transition active:scale-95"
+                >
+                  <Check size={15} />
+                  <span>{guardandoCaja ? 'Guardando…' : 'Guardar Caja'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditandoCaja(false)}
+                  className="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-2.5 rounded-lg flex items-center justify-center gap-1 transition"
+                >
+                  <X size={15} />
+                  <span>Cancelar</span>
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
 
       {/* Accesos Rápidos Mobile */}
@@ -192,7 +378,7 @@ export function Dashboard() {
             ...cajones.slice(0, 3).map((c) => ({
               tipo: 'cajon' as const,
               label: `Cajón comprado${c.proveedor ? ` — ${c.proveedor}` : ''}`,
-              sub: `Costo: ${formatCurrency(c.costoTotal)}`,
+              sub: `Costo: ${formatCurrency(c.costoTotal)}${c.metodoPago ? ` · ${getMetodoPagoLabel(c.metodoPago)}` : ''}`,
               fecha: String(c.fecha),
               id: c.id,
             })),
@@ -202,7 +388,7 @@ export function Dashboard() {
               .map((p) => ({
                 tipo: 'entrega' as const,
                 label: `Entrega a ${p.clienteNombre}`,
-                sub: `${p.cantidadHamburguesas} hamburguesas · ${formatCurrency(p.precioTotal)}`,
+                sub: `${p.cantidadHamburguesas} hamburguesas · ${formatCurrency(p.precioTotal)}${p.metodoPago ? ` · ${getMetodoPagoLabel(p.metodoPago)}` : ''}`,
                 fecha: String(p.fechaPedido),
                 id: p.id,
               })),

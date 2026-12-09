@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Receipt, Plus, Edit3, Trash2 } from 'lucide-react';
-import { formatCurrency, formatDate, getCategoriaGastoLabel } from '@todopolloyplus/shared';
-import type { CategoriaGasto } from '@todopolloyplus/shared';
+import { formatCurrency, formatDate, getCategoriaGastoLabel, getMetodoPagoLabel } from '@todopolloyplus/shared';
+import type { CategoriaGasto, MetodoPago } from '@todopolloyplus/shared';
 import { crearGasto, eliminarGasto, actualizarGasto } from '../api/client';
+import { MetodoPagoSelector, MetodoPagoBadge } from '../components/ui/MetodoPagoSelector';
 import type { AppDataContextType } from '../components/layout/Layout';
 
 export function Gastos() {
@@ -12,23 +13,29 @@ export function Gastos() {
   const [concepto, setConcepto] = useState('');
   const [monto, setMonto] = useState('');
   const [categoria, setCategoria] = useState<CategoriaGasto>('SEPARADORES_BOLSAS');
+  const [metodoPago, setMetodoPago] = useState<MetodoPago>('EFECTIVO');
 
   // Estado para edición inline
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [editConcepto, setEditConcepto] = useState('');
   const [editMonto, setEditMonto] = useState('');
   const [editCategoria, setEditCategoria] = useState<CategoriaGasto>('SEPARADORES_BOLSAS');
+  const [editMetodoPago, setEditMetodoPago] = useState<MetodoPago>('EFECTIVO');
 
   const handleRegistrarGasto = async (e: React.FormEvent) => {
     e.preventDefault();
     const montoNum = parseFloat(monto);
     if (!concepto || !montoNum) return;
     try {
-      await crearGasto({ concepto, monto: montoNum, categoria });
+      await crearGasto({ concepto, monto: montoNum, categoria, metodoPago });
       await fetchAll();
       setConcepto('');
       setMonto('');
-      showAlert('Gasto Registrado', '¡El gasto se guardó con éxito!', 'success');
+      showAlert(
+        'Gasto Registrado',
+        `Se descontó ${formatCurrency(montoNum)} de ${getMetodoPagoLabel(metodoPago)} en la caja.`,
+        'success'
+      );
     } catch (err: unknown) {
       showAlert('Error', err instanceof Error ? err.message : 'No se pudo registrar el gasto.', 'error');
     }
@@ -41,13 +48,19 @@ export function Gastos() {
     setEditConcepto(g.concepto);
     setEditMonto(String(g.monto));
     setEditCategoria(g.categoria as CategoriaGasto);
+    setEditMetodoPago((g.metodoPago as MetodoPago) || 'EFECTIVO');
   };
 
   const handleGuardarEdicion = async (id: string) => {
     const montoNum = parseFloat(editMonto);
     if (!editConcepto || !montoNum) return;
     try {
-      await actualizarGasto(id, { concepto: editConcepto, monto: montoNum, categoria: editCategoria });
+      await actualizarGasto(id, {
+        concepto: editConcepto,
+        monto: montoNum,
+        categoria: editCategoria,
+        metodoPago: editMetodoPago,
+      });
       await fetchAll();
       setEditandoId(null);
       showAlert('Gasto Actualizado', 'El gasto fue modificado con éxito.', 'success');
@@ -125,6 +138,13 @@ export function Gastos() {
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Medio de Pago <span className="text-slate-400 font-normal">(descuenta de caja)</span>
+            </label>
+            <MetodoPagoSelector value={metodoPago} onChange={setMetodoPago} />
+          </div>
+
           <button
             type="submit"
             className="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-3 rounded-lg shadow active:scale-[0.98] transition flex items-center justify-center gap-2"
@@ -148,23 +168,40 @@ export function Gastos() {
             >
               {/* Vista normal */}
               {editandoId !== g.id ? (
-                <div className="flex justify-between items-center">
-                  <div>
+                <div className="flex justify-between items-center gap-2">
+                  <div className="space-y-1">
                     <p className="text-xs font-bold text-slate-800">{g.concepto}</p>
-                    <p className="text-[10px] text-slate-500">
-                      {getCategoriaGastoLabel(g.categoria)} • {formatDate(g.fecha)}
-                    </p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] text-slate-500">
+                        {getCategoriaGastoLabel(g.categoria)} • {formatDate(g.fecha)}
+                      </span>
+                      <MetodoPagoBadge metodo={g.metodoPago} />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm font-bold text-rose-600">-{formatCurrency(g.monto)}</span>
-                    <button
+                    <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Medio de Pago <span className="text-slate-400 font-normal">(descuenta de caja)</span>
+            </label>
+            <MetodoPagoSelector value={metodoPago} onChange={setMetodoPago} />
+          </div>
+
+          <button
                       onClick={() => startEditar(g.id)}
                       className="text-slate-400 hover:text-rose-500 p-1 rounded-lg hover:bg-rose-50 transition"
                       title="Editar gasto"
                     >
                       <Edit3 size={14} />
                     </button>
-                    <button
+                    <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Medio de Pago <span className="text-slate-400 font-normal">(descuenta de caja)</span>
+            </label>
+            <MetodoPagoSelector value={metodoPago} onChange={setMetodoPago} />
+          </div>
+
+          <button
                       onClick={() => handleEliminarGasto(g.id)}
                       className="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition"
                       title="Eliminar gasto"
@@ -202,14 +239,29 @@ export function Gastos() {
                       <option value="OTROS">Otros</option>
                     </select>
                   </div>
+                  <MetodoPagoSelector value={editMetodoPago} onChange={setEditMetodoPago} size="sm" />
                   <div className="flex gap-2 pt-1 border-t border-slate-100">
-                    <button
+                    <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Medio de Pago <span className="text-slate-400 font-normal">(descuenta de caja)</span>
+            </label>
+            <MetodoPagoSelector value={metodoPago} onChange={setMetodoPago} />
+          </div>
+
+          <button
                       onClick={() => handleGuardarEdicion(g.id)}
                       className="flex-1 bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold px-3 py-2 rounded-lg transition"
                     >
                       Guardar
                     </button>
-                    <button
+                    <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Medio de Pago <span className="text-slate-400 font-normal">(descuenta de caja)</span>
+            </label>
+            <MetodoPagoSelector value={metodoPago} onChange={setMetodoPago} />
+          </div>
+
+          <button
                       onClick={() => setEditandoId(null)}
                       className="text-slate-400 hover:text-slate-600 text-xs px-3 py-2 rounded-lg transition"
                     >

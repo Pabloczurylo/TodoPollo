@@ -15,6 +15,7 @@ import type { StockPorTipo } from '@todopolloyplus/shared';
 export interface AppDataContextType {
   stockActual: number;
   stockPorTipo: StockPorTipo[];
+  caja: ReturnType<typeof useAppData>['caja'];
   cajones: ReturnType<typeof useAppData>['cajones'];
   pedidos: ReturnType<typeof useAppData>['pedidos'];
   gastos: ReturnType<typeof useAppData>['gastos'];
@@ -30,6 +31,7 @@ export function Layout() {
   const {
     stockActual,
     stockPorTipo,
+    caja,
     cajones,
     pedidos,
     gastos,
@@ -77,6 +79,7 @@ export function Layout() {
   const context: AppDataContextType = {
     stockActual,
     stockPorTipo,
+    caja,
     cajones,
     pedidos,
     gastos,

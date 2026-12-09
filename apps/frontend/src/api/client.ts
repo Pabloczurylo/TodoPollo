@@ -5,6 +5,8 @@ import type {
   CategoriaGasto,
   EstadoPedido,
   TipoHamburguesa,
+  MetodoPago,
+  Caja,
   StockPorTipo,
   RegistrarRendimientoDto,
   CreateItemPedidoDto,
@@ -29,6 +31,22 @@ export async function fetchStock(): Promise<{ cantidadActual: number; stockPorTi
   return { cantidadActual: data.stock.cantidadActual, stockPorTipo: data.stockPorTipo };
 }
 
+// ── Caja ─────────────────────────────────────────────────────────
+export async function fetchCaja(): Promise<Caja> {
+  return apiFetch<Caja>(`${API_BASE}/caja`);
+}
+
+export async function actualizarCaja(payload: {
+  efectivo: number;
+  transferencia: number;
+}): Promise<Caja> {
+  return apiFetch<Caja>(`${API_BASE}/caja`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 // ── Cajones ──────────────────────────────────────────────────────
 export async function fetchCajones(): Promise<Cajon[]> {
   return apiFetch<Cajon[]>(`${API_BASE}/cajones`);
@@ -38,6 +56,7 @@ export async function crearCajon(payload: {
   costoTotal: number;
   fecha: string;
   proveedor?: string;
+  metodoPago: MetodoPago;
 }): Promise<Cajon> {
   return apiFetch<Cajon>(`${API_BASE}/cajones`, {
     method: 'POST',
@@ -82,12 +101,13 @@ export async function crearPedido(payload: {
 
 export async function actualizarEstadoPedido(
   id: string,
-  estado: EstadoPedido
+  estado: EstadoPedido,
+  metodoPago?: MetodoPago
 ): Promise<Pedido> {
   return apiFetch<Pedido>(`${API_BASE}/pedidos/${id}/estado`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ estado }),
+    body: JSON.stringify({ estado, ...(metodoPago && { metodoPago }) }),
   });
 }
 
@@ -104,6 +124,7 @@ export async function crearGasto(payload: {
   concepto: string;
   monto: number;
   categoria: CategoriaGasto;
+  metodoPago: MetodoPago;
 }): Promise<Gasto> {
   return apiFetch<Gasto>(`${API_BASE}/gastos`, {
     method: 'POST',
@@ -114,7 +135,7 @@ export async function crearGasto(payload: {
 
 export async function actualizarGasto(
   id: string,
-  payload: { concepto?: string; monto?: number; categoria?: CategoriaGasto }
+  payload: { concepto?: string; monto?: number; categoria?: CategoriaGasto; metodoPago?: MetodoPago }
 ): Promise<Gasto> {
   return apiFetch<Gasto>(`${API_BASE}/gastos/${id}`, {
     method: 'PATCH',

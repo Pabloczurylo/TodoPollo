@@ -10,6 +10,10 @@ export const TIPOS_HAMBURGUESA: TipoHamburguesa[] = [
   'ZANAHORIA_QUESO',
 ];
 
+export type MetodoPago = 'EFECTIVO' | 'TRANSFERENCIA';
+
+export const METODOS_PAGO: MetodoPago[] = ['EFECTIVO', 'TRANSFERENCIA'];
+
 // ==========================================
 // 1. PRODUCCIÓN (CAJÓN DE PECHUGAS)
 // ==========================================
@@ -28,6 +32,7 @@ export interface Cajon {
   unidadesRendidas?: number | null;
   proveedor?: string | null;
   notas?: string | null;
+  metodoPago?: MetodoPago | null;
   createdAt: string | Date;
   updatedAt: string | Date;
   rendimientoPorTipo?: CajonRendimientoPorTipo[];
@@ -38,6 +43,7 @@ export interface CreateCajonDto {
   proveedor?: string;
   notas?: string;
   fecha?: string | Date;
+  metodoPago?: MetodoPago;
 }
 
 export interface RegistrarRendimientoDto {
@@ -108,6 +114,7 @@ export interface Pedido {
   fechaPedido: string | Date;
   fechaEntrega?: string | Date | null;
   notas?: string | null;
+  metodoPago?: MetodoPago | null;
   createdAt: string | Date;
   updatedAt: string | Date;
   items?: ItemPedido[];
@@ -129,6 +136,7 @@ export interface CreatePedidoDto {
 
 export interface UpdateEstadoPedidoDto {
   estado: EstadoPedido;
+  metodoPago?: MetodoPago;
 }
 
 // ==========================================
@@ -149,6 +157,7 @@ export interface Gasto {
   categoria: CategoriaGasto | string;
   monto: number;
   notas?: string | null;
+  metodoPago?: MetodoPago | null;
   createdAt: string | Date;
   updatedAt: string | Date;
 }
@@ -159,6 +168,23 @@ export interface CreateGastoDto {
   categoria?: CategoriaGasto | string;
   fecha?: string | Date;
   notas?: string;
+  metodoPago?: MetodoPago;
+}
+
+// ==========================================
+// 4b. CAJA (EFECTIVO Y TRANSFERENCIA)
+// ==========================================
+
+export interface Caja {
+  id: string;
+  efectivo: number;
+  transferencia: number;
+  updatedAt: string | Date;
+}
+
+export interface UpdateCajaDto {
+  efectivo: number;
+  transferencia: number;
 }
 
 // ==========================================
@@ -175,6 +201,8 @@ export interface DashboardStats {
   totalVentasMes: number;
   totalGastosMes: number;
   gananciaNetaEstimada: number;
+  cajaEfectivo?: number;
+  cajaTransferencia?: number;
 }
 
 // ==========================================
