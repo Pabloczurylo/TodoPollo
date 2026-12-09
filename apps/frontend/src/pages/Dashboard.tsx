@@ -25,6 +25,7 @@ import {
 import type { TipoHamburguesa } from '@todopolloyplus/shared';
 import { actualizarCaja } from '../api/client';
 import { ReporteSeguimiento } from '../components/dashboard/ReporteSeguimiento';
+import { Graficos } from '../components/dashboard/Graficos';
 import type { AppDataContextType } from '../components/layout/Layout';
 
 export function Dashboard() {
@@ -38,9 +39,12 @@ export function Dashboard() {
     pedidosPendientesCount,
     stockActual,
     stockPorTipo,
+    reservadoPorTipo,
     fetchAll,
     showAlert,
   } = useOutletContext<AppDataContextType>();
+
+  const totalReservado = Object.values(reservadoPorTipo).reduce((s, n) => s + n, 0);
 
   const navigate = useNavigate();
 
@@ -109,7 +113,10 @@ export function Dashboard() {
               <span className="text-lg text-amber-100 font-medium">hamburguesas</span>
             </div>
             <p className="text-xs text-amber-100/90 mt-2 flex items-center gap-1">
-              <TrendingUp size={14} /> Listo para despachar y tomar nuevos pedidos
+              <TrendingUp size={14} />{' '}
+              {totalReservado > 0
+                ? `${totalReservado} reservadas en pedidos pendientes · ${stockActual - totalReservado} libres`
+                : 'Listo para despachar y tomar nuevos pedidos'}
             </p>
           </div>
           {/* Breakdown por tipo */}
@@ -122,6 +129,11 @@ export function Dashboard() {
                   <p className="text-[9px] text-amber-100 leading-tight mt-0.5">
                     {getTipoHamburguesaLabel(s.tipo as TipoHamburguesa)}
                   </p>
+                  {(reservadoPorTipo[s.tipo as TipoHamburguesa] ?? 0) > 0 && (
+                    <p className="text-[10px] font-bold bg-white/25 rounded-full px-1.5 py-0.5 mt-1 inline-block">
+                      🔒 {reservadoPorTipo[s.tipo as TipoHamburguesa]} reserv.
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
@@ -345,6 +357,15 @@ export function Dashboard() {
 
       {/* Reporte de Seguimiento */}
       <ReporteSeguimiento cajones={cajones} pedidos={pedidos} gastos={gastos} />
+
+      {/* Gráficos y métricas */}
+      <Graficos
+        cajones={cajones}
+        pedidos={pedidos}
+        gastos={gastos}
+        stockPorTipo={stockPorTipo}
+        reservadoPorTipo={reservadoPorTipo}
+      />
 
       {/* Alerta de pedidos pendientes */}
       {pedidosPendientesCount > 0 && (
